@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">Permet à My Personal AI Agent de lire l\'écran et d\'effectuer les actions que tu lui as apprises. Aucune donnée ne quitte ton téléphone.</string>
+</resources>
