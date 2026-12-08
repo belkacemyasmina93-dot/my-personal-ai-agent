@@ -1,18 +1,31 @@
 package com.yass.agent
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
 
 class AgentAccessibilityService : AccessibilityService() {
 
     private var lastRead = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var overlayButton: Button? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         isConnected = true
+        instance = this
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -87,18 +100,78 @@ class AgentAccessibilityService : AccessibilityService() {
         ScreenReader.latest = ScreenReader.read(root)
     }
 
+    // Touche une position de l'écran (dernier recours).
+    fun tap(x: Float, y: Float): Boolean {
+        val path = Path()
+        path.moveTo(x, y)
+        val stroke = GestureDescription.StrokeDescription(path, 0, 60)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    // Bouton STOP rouge affiché par-dessus toutes les apps pendant un rejeu.
+    fun showStopOverlay() {
+        mainHandler.post {
+            if (overlayButton != null) return@post
+            val manager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val button = Button(this).apply {
+                text = "■ STOP"
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.RED)
+                setOnClickListener { Player.stop() }
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = 24
+                y = 300
+            }
+            try {
+                manager.addView(button, params)
+                overlayButton = button
+            } catch (e: Exception) {
+                overlayButton = null
+            }
+        }
+    }
+
+    fun hideStopOverlay() {
+        mainHandler.post {
+            val button = overlayButton ?: return@post
+            try {
+                val manager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                manager.removeView(button)
+            } catch (e: Exception) {
+                // Déjà retiré.
+            }
+            overlayButton = null
+        }
+    }
+
     override fun onInterrupt() {
+        Player.stop()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        Player.stop()
+        hideStopOverlay()
         isConnected = false
+        instance = null
         Recorder.stop()
         ScreenReader.latest = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        Player.stop()
+        hideStopOverlay()
         isConnected = false
+        instance = null
         Recorder.stop()
         ScreenReader.latest = null
         super.onDestroy()
@@ -107,5 +180,8 @@ class AgentAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         var isConnected: Boolean = false
+
+        @Volatile
+        var instance: AgentAccessibilityService? = null
     }
 }
