@@ -1,70 +1,226 @@
 package com.yass.agent
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+enum class Screen {
+    HOME, APPRENDRE, VOCAL, AUTONOME, TACHES, HISTORIQUE, REPETITION, PARAMETRES
+}
+
+data class Section(
+    val screen: Screen,
+    val title: String,
+    val description: String,
+    val phase: String
+)
+
+val sections = listOf(
+    Section(Screen.APPRENDRE, "APPRENDRE", "Observer tes manipulations et enregistrer une procédure.", "Phases 5 et 6"),
+    Section(Screen.VOCAL, "ASSISTANT VOCAL", "Commander l'agent à la voix, sans Internet.", "Phase 10"),
+    Section(Screen.AUTONOME, "MODE AUTONOME", "Donner un objectif et laisser l'agent planifier.", "Phases 11 et 12"),
+    Section(Screen.TACHES, "MES TÂCHES", "Bibliothèque de tes procédures mémorisées.", "Phase 8"),
+    Section(Screen.HISTORIQUE, "HISTORIQUE", "Journal des exécutions passées.", "Phase 8"),
+    Section(Screen.REPETITION, "RÉPÉTITION", "Rejouer une tâche 1, 5, 10, 50, 100 fois ou jusqu'à l'arrêt.", "Phase 9"),
+    Section(Screen.PARAMETRES, "PARAMÈTRES", "Permissions, modèle IA, suppression des données.", "Phase 4")
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                HomeScreen()
+            AgentTheme {
+                AgentApp()
             }
         }
     }
 }
 
 @Composable
-fun HomeScreen() {
-    val sections = listOf(
-        "APPRENDRE",
-        "ASSISTANT VOCAL",
-        "MODE AUTONOME",
-        "MES TÂCHES",
-        "HISTORIQUE",
-        "RÉPÉTITION",
-        "PARAMÈTRES"
+fun AgentTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Color(0xFF9C7BFF),
+            onPrimary = Color(0xFF1A1033),
+            background = Color(0xFF0E0E14),
+            onBackground = Color.White,
+            surface = Color(0xFF1B1B26),
+            onSurface = Color.White
+        ),
+        content = content
     )
-    var message by remember { mutableStateOf("Phase 2 : squelette de l'application.") }
+}
+
+@Composable
+fun AgentApp() {
+    var screen by remember { mutableStateOf(Screen.HOME) }
+    BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(modifier = Modifier.statusBarsPadding().navigationBarsPadding()) {
+            if (screen == Screen.HOME) {
+                HomeScreen(onOpen = { screen = it })
+            } else {
+                SectionScreen(
+                    section = sections.first { it.screen == screen },
+                    onBack = { screen = Screen.HOME }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeScreen(onOpen: (Screen) -> Unit) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5000)
+            tick++
+        }
+    }
+    val battery = remember(tick) { batteryLevel(context) }
+    val online = remember(tick) { isOnline(context) }
+    val storage = remember(tick) { storageText() }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Spacer(modifier = Modifier.height(24.dp))
         Text("My Personal AI Agent", style = MaterialTheme.typography.headlineMedium)
-        Text(message, style = MaterialTheme.typography.bodyMedium)
-        Spacer(modifier = Modifier.height(8.dp))
-        sections.forEach { name ->
+        Text("Ton assistant personnel, 100 % local.", style = MaterialTheme.typography.bodyMedium)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatusCard("État", "Prêt (phase 3)", Modifier.weight(1f))
+            StatusCard("Batterie", "$battery %", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatusCard("Connexion", if (online) "En ligne" else "Hors ligne", Modifier.weight(1f))
+            StatusCard("Modèle IA", "Aucun (phase 11)", Modifier.weight(1f))
+        }
+        StatusCard("Espace du téléphone", storage, Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatusCard("Tâche en cours", "Aucune", Modifier.weight(1f))
+            StatusCard("Erreurs", "Aucune", Modifier.weight(1f))
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        sections.forEach { section ->
             Button(
-                onClick = { message = "$name : pas encore développé." },
+                onClick = { onOpen(section.screen) },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(name)
+                Text(section.title)
             }
         }
     }
+}
+
+@Composable
+fun StatusCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(value, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+fun SectionScreen(section: Section, onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        OutlinedButton(onClick = onBack) {
+            Text("← Retour")
+        }
+        Text(section.title, style = MaterialTheme.typography.headlineMedium)
+        Text(section.description, style = MaterialTheme.typography.bodyLarge)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Pas encore développé", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Prévu : ${section.phase}.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+fun batteryLevel(context: Context): Int {
+    val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    return manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+}
+
+fun isOnline(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = manager.activeNetwork ?: return false
+    val caps = manager.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+
+fun storageText(): String {
+    val stat = StatFs(Environment.getDataDirectory().path)
+    val total = stat.totalBytes
+    val used = total - stat.availableBytes
+    val go = 1024.0 * 1024.0 * 1024.0
+    return String.format(Locale.FRANCE, "%.0f Go utilisés sur %.0f Go", used / go, total / go)
 }
