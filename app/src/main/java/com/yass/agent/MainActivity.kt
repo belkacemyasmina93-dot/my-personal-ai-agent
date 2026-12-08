@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -131,6 +132,15 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
     val online = remember(tick) { isOnline(context) }
     val storage = remember(tick) { storageText() }
     val accessibilityOn = rememberAccessibilityEnabled()
+    var playing by remember { mutableStateOf(Player.isPlaying) }
+    var status by remember { mutableStateOf(Player.status) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            playing = Player.isPlaying
+            status = Player.status
+            delay(500)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -143,7 +153,7 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
         Text("Ton assistant personnel, 100 % local.", style = MaterialTheme.typography.bodyMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatusCard("État", "Prêt (phase 6)", Modifier.weight(1f))
+            StatusCard("État", "Prêt (phase 7)", Modifier.weight(1f))
             StatusCard("Batterie", "$battery %", Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -157,7 +167,11 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
         )
         StatusCard("Espace du téléphone", storage, Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatusCard("Tâche en cours", "Aucune", Modifier.weight(1f))
+            StatusCard(
+                "Tâche en cours",
+                if (playing) status else "Aucune",
+                Modifier.weight(1f)
+            )
             StatusCard("Erreurs", "Aucune", Modifier.weight(1f))
         }
 
@@ -227,27 +241,37 @@ fun LearnPanel() {
     val enabled = rememberAccessibilityEnabled()
     var recording by remember { mutableStateOf(Recorder.isRecording) }
     var steps by remember { mutableStateOf(Recorder.steps()) }
+    var playing by remember { mutableStateOf(Player.isPlaying) }
+    var status by remember { mutableStateOf(Player.status) }
+    var log by remember { mutableStateOf(Player.log()) }
+    var startError by remember { mutableStateOf<String?>(null) }
     var showScreen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         while (true) {
             recording = Recorder.isRecording
             steps = Recorder.steps()
+            playing = Player.isPlaying
+            status = Player.status
+            log = Player.log()
             delay(500)
         }
     }
+
+    val clickCount = steps.count { it.type == "CLIC" }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Enregistrement (phase 6)", style = MaterialTheme.typography.titleMedium)
+            Text("Enregistrer puis rejouer", style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 "1. Touche Démarrer.\n" +
                     "2. Ouvre une autre application et fais ta tâche.\n" +
-                    "3. Reviens ici et touche Arrêter.\n\n" +
+                    "3. Reviens ici et touche Arrêter.\n" +
+                    "4. Touche Rejouer : l'agent refait les clics, un bouton STOP rouge reste affiché.\n\n" +
                     "Seuls les clics et les changements d'écran sont notés. " +
                     "Le texte que tu tapes n'est jamais lu, les mots de passe sont ignorés, " +
                     "et rien ne quitte ton téléphone.",
@@ -264,25 +288,62 @@ fun LearnPanel() {
     } else {
         Text(
             if (recording) "● Enregistrement en cours (${steps.size} étapes)"
-            else "Arrêté (${steps.size} étapes)",
+            else "Arrêté (${steps.size} étapes, $clickCount clics)",
             style = MaterialTheme.typography.titleMedium
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { Recorder.start() },
-                enabled = !recording,
+                enabled = !recording && !playing,
+                contentPadding = PaddingValues(horizontal = 4.dp),
                 modifier = Modifier.weight(1f)
-            ) { Text("Démarrer") }
+            ) { Text("Démarrer", maxLines = 1, softWrap = false) }
             Button(
                 onClick = { Recorder.stop() },
                 enabled = recording,
+                contentPadding = PaddingValues(horizontal = 4.dp),
                 modifier = Modifier.weight(1f)
-            ) { Text("Arrêter") }
+            ) { Text("Arrêter", maxLines = 1, softWrap = false) }
             OutlinedButton(
                 onClick = { Recorder.clear() },
+                enabled = !playing,
+                contentPadding = PaddingValues(horizontal = 4.dp),
                 modifier = Modifier.weight(1f)
-            ) { Text("Effacer") }
+            ) { Text("Effacer", maxLines = 1, softWrap = false) }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { startError = Player.start(Recorder.steps()) },
+                enabled = !recording && !playing && clickCount > 0,
+                modifier = Modifier.weight(1f)
+            ) { Text("▶ Rejouer", maxLines = 1, softWrap = false) }
+            OutlinedButton(
+                onClick = { Player.stop() },
+                enabled = playing,
+                modifier = Modifier.weight(1f)
+            ) { Text("■ STOP", maxLines = 1, softWrap = false) }
+        }
+
+        startError?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (playing || log.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Rejeu", style = MaterialTheme.typography.labelMedium)
+                    Text(status, style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    log.forEach {
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
         }
 
         steps.forEach { s ->
