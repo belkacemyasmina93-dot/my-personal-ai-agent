@@ -1,12 +1,15 @@
 package com.yass.agent
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -127,6 +130,7 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
     val battery = remember(tick) { batteryLevel(context) }
     val online = remember(tick) { isOnline(context) }
     val storage = remember(tick) { storageText() }
+    val accessibilityOn = rememberAccessibilityEnabled()
 
     Column(
         modifier = Modifier
@@ -139,13 +143,18 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
         Text("Ton assistant personnel, 100 % local.", style = MaterialTheme.typography.bodyMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatusCard("État", "Prêt (phase 3)", Modifier.weight(1f))
+            StatusCard("État", "Prêt (phase 4)", Modifier.weight(1f))
             StatusCard("Batterie", "$battery %", Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatusCard("Connexion", if (online) "En ligne" else "Hors ligne", Modifier.weight(1f))
             StatusCard("Modèle IA", "Aucun (phase 11)", Modifier.weight(1f))
         }
+        StatusCard(
+            "Accessibilité",
+            if (accessibilityOn) "Activée" else "Désactivée (voir PARAMÈTRES)",
+            Modifier.fillMaxWidth()
+        )
         StatusCard("Espace du téléphone", storage, Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatusCard("Tâche en cours", "Aucune", Modifier.weight(1f))
@@ -184,6 +193,7 @@ fun SectionScreen(section: Section, onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -192,17 +202,92 @@ fun SectionScreen(section: Section, onBack: () -> Unit) {
         }
         Text(section.title, style = MaterialTheme.typography.headlineMedium)
         Text(section.description, style = MaterialTheme.typography.bodyLarge)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Pas encore développé", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("Prévu : ${section.phase}.", style = MaterialTheme.typography.bodyMedium)
+
+        if (section.screen == Screen.PARAMETRES) {
+            PermissionsPanel()
+        } else {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Pas encore développé", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Prévu : ${section.phase}.", style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }
+}
+
+@Composable
+fun PermissionsPanel() {
+    val context = LocalContext.current
+    val enabled = rememberAccessibilityEnabled()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("Service d'accessibilité", style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                if (enabled) "Activé ✓" else "Désactivé",
+                style = MaterialTheme.typography.titleLarge
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "Il permet à l'agent de lire l'écran et d'effectuer les actions apprises. " +
+                    "Rien ne quitte ton téléphone. Tu peux le désactiver à tout moment.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+
+    Button(
+        onClick = {
+            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Ouvrir les réglages d'accessibilité")
+    }
+
+    OutlinedButton(
+        onClick = {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + context.packageName)
+                )
+            )
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Infos de l'app (paramètres restreints)")
+    }
+}
+
+@Composable
+fun rememberAccessibilityEnabled(): Boolean {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(isAccessibilityEnabled(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            enabled = isAccessibilityEnabled(context)
+            delay(1000)
+        }
+    }
+    return enabled
+}
+
+fun isAccessibilityEnabled(context: Context): Boolean {
+    val list = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+    return list.contains(context.packageName + "/")
 }
 
 fun batteryLevel(context: Context): Int {
