@@ -143,7 +143,7 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
         Text("Ton assistant personnel, 100 % local.", style = MaterialTheme.typography.bodyMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatusCard("État", "Prêt (phase 5)", Modifier.weight(1f))
+            StatusCard("État", "Prêt (phase 6)", Modifier.weight(1f))
             StatusCard("Batterie", "$battery %", Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -205,7 +205,7 @@ fun SectionScreen(section: Section, onBack: () -> Unit) {
 
         when (section.screen) {
             Screen.PARAMETRES -> PermissionsPanel()
-            Screen.APPRENDRE -> PerceptionPanel()
+            Screen.APPRENDRE -> LearnPanel()
             else -> {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -223,13 +223,17 @@ fun SectionScreen(section: Section, onBack: () -> Unit) {
 }
 
 @Composable
-fun PerceptionPanel() {
+fun LearnPanel() {
     val enabled = rememberAccessibilityEnabled()
-    var snapshot by remember { mutableStateOf(ScreenReader.latest) }
+    var recording by remember { mutableStateOf(Recorder.isRecording) }
+    var steps by remember { mutableStateOf(Recorder.steps()) }
+    var showScreen by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         while (true) {
-            snapshot = ScreenReader.latest
-            delay(1000)
+            recording = Recorder.isRecording
+            steps = Recorder.steps()
+            delay(500)
         }
     }
 
@@ -238,13 +242,15 @@ fun PerceptionPanel() {
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Test de perception (phase 5)", style = MaterialTheme.typography.titleMedium)
+            Text("Enregistrement (phase 6)", style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                "1. Ouvre une autre application (Messenger, un navigateur…).\n" +
-                    "2. Reviens ici.\n" +
-                    "3. Regarde ce que l'agent a reconnu.\n\n" +
-                    "Les champs de mot de passe sont ignorés, et le contenu des champs de saisie n'est jamais lu.",
+                "1. Touche Démarrer.\n" +
+                    "2. Ouvre une autre application et fais ta tâche.\n" +
+                    "3. Reviens ici et touche Arrêter.\n\n" +
+                    "Seuls les clics et les changements d'écran sont notés. " +
+                    "Le texte que tu tapes n'est jamais lu, les mots de passe sont ignorés, " +
+                    "et rien ne quitte ton téléphone.",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -255,39 +261,95 @@ fun PerceptionPanel() {
             "L'accessibilité est désactivée : va dans PARAMÈTRES pour l'activer.",
             style = MaterialTheme.typography.bodyMedium
         )
-        return
+    } else {
+        Text(
+            if (recording) "● Enregistrement en cours (${steps.size} étapes)"
+            else "Arrêté (${steps.size} étapes)",
+            style = MaterialTheme.typography.titleMedium
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { Recorder.start() },
+                enabled = !recording,
+                modifier = Modifier.weight(1f)
+            ) { Text("Démarrer") }
+            Button(
+                onClick = { Recorder.stop() },
+                enabled = recording,
+                modifier = Modifier.weight(1f)
+            ) { Text("Arrêter") }
+            OutlinedButton(
+                onClick = { Recorder.clear() },
+                modifier = Modifier.weight(1f)
+            ) { Text("Effacer") }
+        }
+
+        steps.forEach { s ->
+            val name = s.label.ifBlank { s.viewId.substringAfterLast('/') }.ifBlank { s.className }
+            Text(
+                "${s.index}. ${s.type} · $name · ${s.packageName.substringAfterLast('.')}",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+
+    OutlinedButton(
+        onClick = { showScreen = !showScreen },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(if (showScreen) "Masquer ce que l'agent voit" else "Afficher ce que l'agent voit")
+    }
+    if (showScreen) {
+        PerceptionPanel()
+    }
+}
+
+@Composable
+fun PerceptionPanel() {
+    val enabled = rememberAccessibilityEnabled()
+    var snapshot by remember { mutableStateOf(ScreenReader.latest) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshot = ScreenReader.latest
+            delay(1000)
+        }
     }
 
     val snap = snapshot
-    if (snap == null) {
+    if (!enabled) {
+        Text(
+            "L'accessibilité est désactivée : va dans PARAMÈTRES pour l'activer.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+    } else if (snap == null) {
         Text(
             "Aucune capture pour l'instant. Ouvre une autre application, puis reviens.",
             style = MaterialTheme.typography.bodyMedium
         )
-        return
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Dernière application vue", style = MaterialTheme.typography.labelMedium)
-            Text(snap.packageName, style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text("${snap.elements.size} éléments reconnus", style = MaterialTheme.typography.bodyMedium)
+    } else {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B26))
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Dernière application vue", style = MaterialTheme.typography.labelMedium)
+                Text(snap.packageName, style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("${snap.elements.size} éléments reconnus", style = MaterialTheme.typography.bodyMedium)
+            }
         }
-    }
 
-    snap.elements.forEach { el ->
-        val label = listOf(el.text, el.description).firstOrNull { it.isNotBlank() }
-            ?: el.viewId.substringAfterLast('/').ifBlank { "(sans nom)" }
-        val kind = when {
-            el.editable -> "CHAMP"
-            el.clickable -> "BOUTON"
-            else -> "TEXTE"
+        snap.elements.forEach { el ->
+            val label = listOf(el.text, el.description).firstOrNull { it.isNotBlank() }
+                ?: el.viewId.substringAfterLast('/').ifBlank { "(sans nom)" }
+            val kind = when {
+                el.editable -> "CHAMP"
+                el.clickable -> "BOUTON"
+                else -> "TEXTE"
+            }
+            Text("$kind · $label", style = MaterialTheme.typography.bodyMedium)
         }
-        Text("$kind · $label", style = MaterialTheme.typography.bodyMedium)
     }
 }
 
